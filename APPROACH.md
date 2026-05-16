@@ -1,7 +1,6 @@
 # Approach — ShareChat "Trending Tags" Local POC
 
-> **Status:** awaiting user approval before Phase 3 (task list & build).
-> **Scope of this document:** the local-prototype iteration only. Hosting, GitHub repo, video walkthrough, and the 2-page assignment write-up are out of scope here.
+> **Status:** built, tested, and pushed to GitHub at [`github.com/shasmeen-shora/ShareChatTags`](https://github.com/shasmeen-shora/ShareChatTags). This document is now a build retrospective — the design rationale and trade-offs as they actually landed. For run instructions and the condensed evaluator-facing summary, see [`README.md`](./README.md).
 
 ---
 
@@ -21,10 +20,10 @@ ShareChat's "Trending Tags" surface is one of the highest-leverage entry points 
 - Honest degradation: a failed source surfaces as `degraded` in the response metadata; a fallback path (template-based Hindi rendering) kicks in if Gemini is unavailable. **No silent fakes.**
 
 ### Non-goals (explicitly out of this iteration)
-- No GitHub repository, no `git push`.
-- No deployment to Vercel or any other host.
+- ~~No GitHub repository, no `git push`.~~ **Done — repo lives at `github.com/shasmeen-shora/ShareChatTags`.**
+- No deployment to Vercel or any other host. (Repo is Vercel-ready; deploy is a single click via the GitHub integration.)
 - No Loom video / screen recording.
-- No 2-page assignment write-up.
+- ~~No 2-page assignment write-up.~~ **Done — the summary lives in [`README.md`](./README.md) (Problem / Approach / Architecture / 5 key design decisions sections).**
 - No multi-language support beyond Hindi (other Indian languages are future work).
 - No real ShareChat user data, real post embeds, or real ShareChat API integration.
 
@@ -143,17 +142,28 @@ If a trend appears in only one source, missing-source z-scores are imputed at -0
 
 | Fork | Choice | One-line rationale | Rejected alternatives |
 |---|---|---|---|
-| **I-1 Frontend** | Next.js 14 App Router (TypeScript) | Single-process dev/deploy, file-based `/tag/[slug]` deep-linking, `revalidate` for cache TTL, $0 on Vercel free | Vite+SPA (two services), Remix (smaller ecosystem), SvelteKit (not React) |
-| **I-2 Styling/UI** | Tailwind + shadcn/ui + Framer Motion | Custom ShareChat-ish identity (not generic-iOS), shadcn primitives copied in (no runtime dep), motion for native-feel | Konsta UI (forces iOS look), Ionic (heavy + routing fights Next), Tailwind-only (reinventing primitives) |
+| **I-1 Frontend** | Next.js 16 App Router (TypeScript, React 19, Tailwind v4) | Single-process dev/deploy, file-based `/tag/[slug]` deep-linking, fixed-height inner-scroll shell, $0 on Vercel free | Vite+SPA (two services), Remix (smaller ecosystem), SvelteKit (not React) |
+| **I-2 Styling/UI** | Tailwind v4 + shadcn/ui + Framer Motion + **Facebook-style light palette** | Familiar Facebook blue (#1877F2) on light gray (#F0F2F5) reads as "social-network chrome" instantly; shadcn primitives copied into the repo; motion for native-feel transitions | Original ShareChat-ish coral/saffron dark theme (changed to Facebook palette per evaluator feedback), Konsta UI (forces iOS look), Ionic (heavy) |
 | **I-3 Backend** | Co-located Next.js API routes (Node + TS) | Preserves single-process + single-deploy intent; shared types FE↔BE; LLM removes need for Python NLP | Separate Python FastAPI (two processes + cold starts on free hosts) |
-| **I-4 Sources** | Google Trends + YouTube + news RSS + Reddit (all free, no mocks) | All-free 4-source mix; one less than the "default mix" because Twitter was dropped on purpose | Adding Twitter (paid/mocked), Wikipedia trending (extra connector for marginal value), internal-search stub (would be a labeled mock) |
-| **I-5 Extraction + dedupe** | Hybrid: heuristic Jaro-Winkler pre-merge → Gemini canonicalization in the same call | Deterministic + LLM-assisted; doesn't add an extra LLM call; falls back to heuristic-only when Gemini is down | LLM-only (hard dep), heuristic-only (misses semantic dupes), no-dedupe (visibly broken) |
-| **I-6 Ranking** | Z-score weighted sum + multi-source bonus + LLM cultural-importance signal | Explainable, deterministic core, gracefully degrades without Gemini, cultural sense when available | Pure linear (no cultural prior), source-vote (loses magnitude), LLM judge (non-deterministic + opaque) |
-| **I-7 Hindi rendering** | Gemini Flash with automatic template fallback | High-quality contextual Hindi when `GEMINI_API_KEY` is set; works zero-config with templates when not; $0 in both modes | Paid LLM (not free), template-only (lower fidelity), local Ollama (incompatible with Vercel) |
-| **I-8 Caching** | Single 10-minute TTL on `/api/trending` via Next.js `unstable_cache` | Simple, ~144 Gemini calls/day worst case (≪ 1500/day free), Vercel-safe; "5–10 min" prompt guidance | Per-source TTLs (more code for marginal gain), no cache (rate-limit risk), in-memory Map (breaks on Vercel) |
-| **I-9 Safety filter** | Static profanity blocklist (Hindi + English) + Gemini safety verdict in same call + category-based gating | Layered defense; deterministic blocklist as floor, LLM as ceiling | LLM-only (hard dep), third-party moderation API (extra cost + key) |
-| **I-10 Bonus content** | AI Hindi summary + 2 mock ShareChat-style posts (clearly labeled) | Replicates the actual ShareChat product flow (trend → posts); reuses Gemini call; no external brand in the UI | YouTube embed (mixes brands + fuzzy matching), top news headline (looks like Google News), skip (thin detail view) |
-| **I-11 Testing** | Vitest unit tests on pure logic + comprehensive manual QA checklist | Automated coverage for the brittle math (ranking, dedup, safety); manual checklist covers compliance + UI guideline checks | Vitest + Playwright (slight over-invest), checklist-only (no regression safety on math), maximalist (over-invests vs UX layer) |
+| **I-4 Sources** | Google Trends RSS + YouTube via Piped fallbacks + 5-feed news RSS + Reddit r/india | All-free 4-source mix; no mocks; pytrends-equivalent done with `rss-parser` on Google's public trending RSS; YouTube uses a chain of Piped instances when `YOUTUBE_API_KEY` is not set | Twitter (paid/mocked), Wikipedia trending (extra connector for marginal value), unofficial Node Google-Trends libs (their JSON endpoint was deprecated) |
+| **I-5 Extraction + dedupe** | Hybrid: heuristic Jaro-Winkler + word-containment pre-merge → built-in Hindi entity map + in-place glossary translation → Gemini canonicalization (only when key set) | Deterministic + LLM-assisted; with 750+ entry built-in Hindi map, tag names come out 80%+ Devanagari even without any LLM call | LLM-only (hard dep), heuristic-only (English-only tag names), no-dedupe (visibly broken) |
+| **I-6 Ranking** | Z-score weighted sum + multi-source bonus + optional LLM cultural-importance signal | Explainable, deterministic core, gracefully degrades without Gemini, cultural sense when available | Pure linear (no cultural prior), source-vote (loses magnitude), LLM judge (non-deterministic + opaque) |
+| **I-7 Hindi rendering** | Gemini Flash with automatic template fallback + 750-entry built-in entity/glossary map for Hinglish tag-text translation | High-quality contextual Hindi when `GEMINI_API_KEY` is set; works zero-config with templates + entity map when not; $0 in both modes | Paid LLM (not free), template-only without entity map (lower fidelity), local Ollama (incompatible with Vercel) |
+| **I-8 Caching** | Single 10-min TTL on `/api/trending` via `globalThis`-keyed module cache shared across pages + API routes | Reliable in Next 16 Turbopack dev mode where `unstable_cache` was inconsistent at sharing between route handlers and server components; same slug list everywhere; Vercel-safe within a single instance | `unstable_cache` alone (split state in dev), per-source TTLs (over-engineered), no cache (rate-limit risk) |
+| **I-9 Safety filter** | Static profanity blocklist (Hindi Devanagari + transliterated + English slurs) + optional Gemini safety verdict + category-based gating | Layered defense; deterministic blocklist as floor, LLM as ceiling | LLM-only (hard dep), third-party moderation API (extra cost + key) |
+| **I-10 Bonus content** | AI Hindi summary + **10 mock ShareChat-style posts** with `IntersectionObserver` lazy-load + manual "और देखें" reveal (5 visible by default, 5 more per batch) | Replicates the actual ShareChat product flow (trend → posts); 25-user pool + 6–7 caption templates per category keeps content fresh; all posts marked with prominent "डेमो" pill | YouTube embed (mixes brands + fuzzy matching), top news headline (looks like Google News), skip (thin detail view) |
+| **I-11 Testing** | Vitest unit tests on pure logic + comprehensive manual QA checklist | Automated coverage for the brittle math (ranking, dedup, safety, entity translation); manual checklist covers compliance + UI guideline checks | Vitest + Playwright (slight over-invest), checklist-only (no regression safety on math) |
+
+### Iteration-2 UX changes (post-initial build)
+
+Several UX decisions evolved in response to evaluator feedback while keeping the original architectural choices intact:
+
+- **Color palette swap.** The initial ShareChat-ish dark theme (warm coral + deep saffron on near-black) was replaced with a **Facebook-style light palette**: Facebook blue `#1877F2` on a light gray `#F0F2F5` page with white cards. This makes the surface immediately legible as "social-network feed chrome" to anyone evaluating the UI.
+- **Inner-scroll layout.** The page chrome (top bar + bottom nav) is now locked to the top/bottom of a fixed `100dvh` flex container; only the middle `<main>` scrolls. Eliminates the "everything moves" feeling of full-page scrolling.
+- **Functional search bar in the top bar.** Replaced the placeholder "खोज" bottom-nav tab with a real search input directly in the app bar. Filters trends client-side by tag text, Hindi description, and category (case-insensitive substring), with `useDeferredValue` for smooth typing.
+- **Smaller, denser cards.** Compact trend cards are now ~60–70px tall (down from ~120px) with prominent `text-base font-bold` tag headings, 1-line description + meta on the second row, and an inline heat badge. Hero card (rank #1 only) is ~140px and keeps the larger `text-2xl` heading. Result: 8–9 cards visible per 812px viewport instead of 5–6.
+- **Bigger Hindi dictionary, no LLM.** The built-in Hindi map grew from ~200 to **750+ entries** spanning proper nouns (entities), news verbs (died, fled, achieved, arrested, leaked), common nouns (bank, road, money, court, police, school), abstracts (popular, dirty, powerful, dangerous), and connectors. A new `translateInPlace()` helper greedy-replaces matches with strict word boundaries, used as a tier-3 fallback in `pickCanonicalChoice()` for headlines with no proper-noun entity.
+- **No brand logo.** The "f" logo placeholder in the top bar was removed for visual focus on the search input.
 
 ### Language treatment (business decision)
 - **Tag text:** Hinglish-realistic. Native Hindi trends stay Devanagari (`#दिवाली2026`); English-origin trends stay Roman (`#StrangerThings5`, `#IndiaVsAustralia`). Source-text casing preserved.
@@ -248,12 +258,11 @@ If a trend appears in only one source, missing-source z-scores are imputed at -0
 
 ### Bottom navigation — design + placeholder treatment
 
-Five tabs, in canonical ShareChat-style order:
+Four tabs (search lives in the top app bar; see "Top app bar" below), in canonical ShareChat-style order:
 1. **होम** (Home) — real, active by default, shows the trending feed
-2. **खोज** (Search) — placeholder
-3. **एक्सप्लोर** (Explore) — placeholder
-4. **सूचनाएँ** (Notifications) — placeholder
-5. **प्रोफ़ाइल** (Profile) — placeholder
+2. **एक्सप्लोर** (Explore) — placeholder
+3. **सूचनाएँ** (Notifications) — placeholder
+4. **प्रोफ़ाइल** (Profile) — placeholder
 
 Placeholder visual treatment (unambiguous "this isn't built"):
 - Icon and label rendered at **60% opacity** (vs 100% for active Home).
